@@ -1,0 +1,211 @@
+import csv
+import math
+import os
+import random
+from datetime import datetime, timedelta
+from db import DEFAULT_DB_PATH, get_connection, init_db
+
+REPORT_DIR = "reports"
+VALID_METRICS = {
+    "temperature": "C",
+    "humidity": "%",
+    "power_w": "W"
+}
+
+
+class TelemetryException(Exception):
+    """Custom exception for telemetry and anomaly detection operations."""
+    pass
+
+
+class SensorPulseEngine:
+    def __init__(self, db_path: str = DEFAULT_DB_PATH, z_threshold: float = 2.0):
+        self.db_path = db_path
+        self.z_threshold = float(z_threshold)
+        self.conn = get_connection(self.db_path)
+        init_db(self.conn)
+
+    def close(self) -> None:
+        if self.conn:
+            self.conn.close()
+
+    def ingest_reading(
+        self,
+        node_id: str,
+        metric: str,
+        value: float,
+        timestamp: str = ""
+    ) -> dict:
+        n_id = node_id.strip()
+        m_key = metric.strip().lower()
+
+        if not n_id:
+            raise TelemetryException("EMPTY_NODE_ID")
+        if m_key not in VALID_METRICS:
+            raise TelemetryException("INVALID_METRIC")
+        if not math.isfinite(value):
+            raise TelemetryException("INVALID_VALUE")
+
+        ts = timestamp.strip() if timestamp.strip() else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        unit = VALID_METRICS[m_key]
+        val = float(value)
+
+        cur = self.conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO sensor_readings (timestamp, node_id, metric, value, unit)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (ts, n_id, m_key, val, unit)
+        )
+        self.conn.commit()
+
+        return {
+            "id": cur.lastrowid,
+            "timestamp": ts,
+            "node_id": n_id,
+            "metric": m_key,
+            "value": val,
+            "unit": unit
+        }
+
+    def seed_simulated_stream(self, samples_per_metric: int = 24) -> int:
+        if samples_per_metric < 5:
+            raise TelemetryException("INSUFFICIENT_SAMPLES")
+
+        rng = random.Random(42)
+        base_time = datetime(2026, 12, 1, 9, 0, 0)
+        inserted = 0
+
+        profiles = {
+            "temperature": ("ESP32-RACK-01", 26.0, 1.2, [(18, 34.5), (22, 36.2)]),
+            "humidity": ("ESP32-RACK-01", 52.0, 3.0, [(15, 72.0)]),
+            "power_w": ("ESP8266-PWR-02", 145.0, 8.5, [(20, 215.0), (23, 230.0)])
+        }
+
+        for metric, (node_id, mean_val, std_val, spikes) in profiles.items():
+            spike_map = dict(spikes)
+            for idx in range(samples_per_metric):
+                ts = (base_time + timedelta(minutes=idx * 5)).strftime("%Y-%m-%d %H:%M:%S")
+                if idx in spike_map:
+                    val = spike_map[idx]
+                else:
+                    val = round(rng.gauss(mean_val, std_val), 2)
+                self.ingest_reading(node_id=node_id, metric=metric, value=val, timestamp=ts)
+                inserted += 1
+
+        return inserted
+
+    def get_recent_readings(self, limit: int = 20) -> list:
+        cur = self.conn.cursor()
+        cur.execute(
+            """
+            SELECT id, timestamp, node_id, metric, value, unit
+            FROM sensor_readings
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (limit,)
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+    def detect_anomalies(self, metric: str = "") -> list:
+        m_filter = metric.strip().lower()
+        cur = self.conn.cursor()
+
+        if m_filter:
+            if m_filter not in VALID_METRICS:
+                raise TelemetryException("INVALID_METRIC")
+            cur.execute(
+                "SELECT id, timestamp, node_id, metric, value, unit FROM sensor_readings WHERE metric = ? ORDER BY id ASC",
+                (m_filter,)
+            )
+        else:
+            cur.execute(
+                "SELECT id, timestamp, node_id, metric, value, unit FROM sensor_readings ORDER BY id ASC"
+            )
+
+        rows = [dict(r) for r in cur.fetchall()]
+        if not rows:
+            raise TelemetryException("NO_READINGS")
+
+        # Group values by metric to compute baseline mean and population std dev
+        by_metric = {}
+        for r in rows:
+            by_metric.setdefault(r["metric"], []).append(r["value"])
+
+        stats = {}
+        for m_name, vals in by_metric.items():
+            mean_v = sum(vals) / len(vals)
+            variance = sum((x - mean_v) ** 2 for x in vals) / len(vals)
+            std_v = math.sqrt(variance)
+            stats[m_name] = (mean_v, std_v)
+
+        cur.execute("DELETE FROM anomaly_events" + (" WHERE metric = ?" if m_filter else ""), (m_filter,) if m_filter else ())
+
+        detected = []
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        for r in rows:
+            mean_v, std_v = stats[r["metric"]]
+            if std_v == 0:
+                continue
+            z_score = (r["value"] - mean_v) / std_v
+            if abs(z_score) >= self.z_threshold:
+                severity = "HIGH" if abs(z_score) >= 3.0 else "MEDIUM"
+                event = {
+                    "detected_at": now_str,
+                    "node_id": r["node_id"],
+                    "metric": r["metric"],
+                    "value": r["value"],
+                    "baseline_mean": round(mean_v, 2),
+                    "z_score": round(z_score, 2),
+                    "severity": severity
+                }
+                cur.execute(
+                    """
+                    INSERT INTO anomaly_events
+                        (detected_at, node_id, metric, value, baseline_mean, z_score, severity)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        event["detected_at"],
+                        event["node_id"],
+                        event["metric"],
+                        event["value"],
+                        event["baseline_mean"],
+                        event["z_score"],
+                        event["severity"]
+                    )
+                )
+                detected.append(event)
+
+        self.conn.commit()
+        return detected
+
+    def export_anomalies_csv(self, output_dir: str = REPORT_DIR) -> str:
+        cur = self.conn.cursor()
+        cur.execute(
+            """
+            SELECT id, detected_at, node_id, metric, value, baseline_mean, z_score, severity
+            FROM anomaly_events
+            ORDER BY id ASC
+            """
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        if not rows:
+            raise TelemetryException("NO_ANOMALIES_TO_EXPORT")
+
+        os.makedirs(output_dir, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filepath = os.path.join(output_dir, f"anomaly_report_{stamp}.csv")
+
+        with open(filepath, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=["id", "detected_at", "node_id", "metric", "value", "baseline_mean", "z_score", "severity"]
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+
+        return filepath

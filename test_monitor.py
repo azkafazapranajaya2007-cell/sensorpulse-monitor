@@ -1,0 +1,39 @@
+import os
+import tempfile
+import unittest
+from telemetry_engine import SensorPulseEngine, TelemetryException
+
+
+class TestSensorPulseEngine(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp_dir.name, "test_telemetry.db")
+        self.engine = SensorPulseEngine(db_path=self.db_path, z_threshold=2.0)
+
+    def tearDown(self):
+        self.engine.close()
+        self.temp_dir.cleanup()
+
+    def test_seed_and_detect_anomalies(self):
+        count = self.engine.seed_simulated_stream(samples_per_metric=24)
+        self.assertEqual(count, 72)
+
+        anomalies = self.engine.detect_anomalies()
+        self.assertGreater(len(anomalies), 0)
+
+    def test_manual_ingest_and_invalid_metric(self):
+        rec = self.engine.ingest_reading("ESP32-TEST-01", "temperature", 27.5, "2026-12-01 10:00:00")
+        self.assertEqual(rec["unit"], "C")
+
+        with self.assertRaises(TelemetryException) as ctx:
+            self.engine.ingest_reading("ESP32-TEST-01", "pressure", 101.3)
+        self.assertEqual(str(ctx.exception), "INVALID_METRIC")
+
+    def test_export_anomalies_csv(self):
+        self.engine.seed_simulated_stream(samples_per_metric=24)
+        self.engine.detect_anomalies()
+        out_csv = self.engine.export_anomalies_csv(output_dir=self.temp_dir.name)
+        self.assertTrue(os.path.exists(out_csv))
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
