@@ -30,6 +30,12 @@ class TestSensorPulseEngine(unittest.TestCase):
         self.assertEqual(cpu_row["latest"], 1.45)
         self.assertAlmostEqual(cpu_row["delta"], 0.35, places=2)
 
+    def test_health_status_classification(self):
+        self.engine.ingest_reading("UBUNTU-HOST-01", "memory_pct", 92.5, "2026-12-02 19:05:00")
+        statuses = self.engine.get_health_status()
+        mem_row = next(item for item in statuses if item["metric"] == "memory_pct")
+        self.assertEqual(mem_row["status"], "ALERT")
+
     def test_seed_and_detect_anomalies(self):
         count = self.engine.seed_simulated_stream(samples_per_metric=24)
         self.assertEqual(count, 72)

@@ -20,9 +20,10 @@ TEXTS = {
             "3. Ingest Manual Telemetry Reading",
             "4. View Recent Telemetry Readings",
             "5. View Metric Summary (Count / Min / Mean / Max / Latest / Delta)",
-            "6. Run Statistical Anomaly Detection (Z-Score)",
-            "7. Export Detected Anomalies to CSV",
-            "8. Switch Language (EN <-> ID)",
+            "6. View Metric Health Status (OK / WATCH / ALERT)",
+            "7. Run Statistical Anomaly Detection (Z-Score)",
+            "8. Export Detected Anomalies to CSV",
+            "9. Switch Language (EN <-> ID)",
             "0. Exit"
         ],
         "choose": "Select option: ",
@@ -35,6 +36,7 @@ TEXTS = {
         "succ_ingest": "Telemetry reading stored:",
         "succ_export": "Anomaly report exported to:",
         "sum_hdr": "TELEMETRY METRIC SUMMARY",
+        "hlth_hdr": "LATEST TELEMETRY HEALTH STATUS",
         "anom_hdr": "DETECTED TELEMETRY ANOMALIES",
         "no_anom": "No anomalies exceeded the Z-score threshold.",
         "err_num": "Input Error: Please enter a valid number.",
@@ -58,9 +60,10 @@ TEXTS = {
             "3. Input Pembacaan Telemetri Manual",
             "4. Lihat Data Telemetri Terbaru",
             "5. Lihat Ringkasan Metrik (Jumlah / Min / Rata-rata / Maks / Terakhir / Delta)",
-            "6. Jalankan Deteksi Anomali Statistik (Z-Score)",
-            "7. Ekspor Anomali Terdeteksi ke CSV",
-            "8. Ganti Bahasa / Switch Language (ID <-> EN)",
+            "6. Cek Status Kondisi Metrik (OK / WATCH / ALERT)",
+            "7. Jalankan Deteksi Anomali Statistik (Z-Score)",
+            "8. Ekspor Anomali Terdeteksi ke CSV",
+            "9. Ganti Bahasa / Switch Language (ID <-> EN)",
             "0. Keluar"
         ],
         "choose": "Pilih menu: ",
@@ -73,6 +76,7 @@ TEXTS = {
         "succ_ingest": "Data telemetri tersimpan:",
         "succ_export": "Laporan anomali berhasil diekspor ke:",
         "sum_hdr": "RINGKASAN STATISTIK METRIK TELEMETRI",
+        "hlth_hdr": "STATUS KONDISI METRIK TERAKHIR",
         "anom_hdr": "ANOMALI TELEMETRI TERDETEKSI",
         "no_anom": "Tidak ada anomali yang melewati batas Z-score.",
         "err_num": "Error Input: Masukkan angka yang valid.",
@@ -137,6 +141,19 @@ class SensorPulseCLI:
             )
         print("-" * 82)
 
+    def render_health(self, rows: list):
+        print(f"{CYAN}{BOLD}>> {self.t('hlth_hdr')}{RESET}")
+        print(f"{BOLD}{'METRIC':<13} | {'LATEST':>8} | {'DELTA':>8} | {'UNIT':<5} | {'STATUS':<7}{RESET}")
+        print("-" * 58)
+        for h in rows:
+            st = h["status"]
+            st_color = GREEN if st == "OK" else (YELLOW if st == "WATCH" else RED)
+            print(
+                f"{h['metric']:<13} | {h['latest']:>8.2f} | {h['delta']:>+8.2f} | "
+                f"{h['unit']:<5} | {st_color}{st:<7}{RESET}"
+            )
+        print("-" * 58)
+
     def render_anomalies(self, events: list):
         print(f"\n{RED}{BOLD}>> {self.t('anom_hdr')}{RESET}")
         if not events:
@@ -200,16 +217,22 @@ class SensorPulseCLI:
 
                     elif choice == "6":
                         self.header()
+                        statuses = self.engine.get_health_status()
+                        self.render_health(statuses)
+                        self.pause()
+
+                    elif choice == "7":
+                        self.header()
                         events = self.engine.detect_anomalies()
                         self.render_anomalies(events)
                         self.pause()
 
-                    elif choice == "7":
+                    elif choice == "8":
                         out = self.engine.export_anomalies_csv()
                         print(f"\n{GREEN}{self.t('succ_export')} {CYAN}{out}{RESET}")
                         self.pause()
 
-                    elif choice == "8":
+                    elif choice == "9":
                         self.lang = "ID" if self.lang == "EN" else "EN"
 
                     elif choice == "0":

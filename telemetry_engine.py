@@ -174,6 +174,37 @@ class SensorPulseEngine:
             })
         return summary
 
+    def _classify_health(self, metric: str, latest_val: float) -> str:
+        """Classify latest reading into OK, WATCH, or ALERT using rule-of-thumb thresholds."""
+        thresholds = {
+            "cpu_load": (2.5, 4.5),
+            "memory_pct": (75.0, 90.0),
+            "cpu_temp_c": (70.0, 85.0),
+            "temperature": (31.0, 35.0),
+            "humidity": (65.0, 75.0),
+            "power_w": (180.0, 210.0),
+        }
+        warn_cut, crit_cut = thresholds.get(metric, (float("inf"), float("inf")))
+        if latest_val >= crit_cut:
+            return "ALERT"
+        if latest_val >= warn_cut:
+            return "WATCH"
+        return "OK"
+
+    def get_health_status(self) -> list:
+        """Return latest reading health status per metric."""
+        base_summary = self.get_metric_summary()
+        statuses = []
+        for item in base_summary:
+            statuses.append({
+                "metric": item["metric"],
+                "latest": item["latest"],
+                "unit": item["unit"],
+                "delta": item["delta"],
+                "status": self._classify_health(item["metric"], item["latest"])
+            })
+        return statuses
+
     def detect_anomalies(self, metric: str = "") -> list:
         m_filter = metric.strip().lower()
         cur = self.conn.cursor()
