@@ -21,6 +21,6 @@ sensorpulse-monitor/
 ├── telemetry_engine.py # Host sampling, SQLite storage, summary/health, Z-score, & CSV export
 ├── host_metrics.py     # Ubuntu /proc and thermal zone telemetry reader
 ├── db.py               # SQLite connection and table initialization
-├── test_monitor.py     # Automated unit tests using unittest
+├── test_monitor.py    # Automated unit tests using unittest
 ├── data/               # Auto-generated SQLite database (git-ignored)
 └── reports/            # Auto-generated CSV anomaly reports (git-ignored)
