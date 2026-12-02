@@ -12,21 +12,24 @@ DIM = "\033[2m"
 
 TEXTS = {
     "EN": {
-        "title": "SENSORPULSE-MONITOR — IOT TELEMETRY & ANOMALY PIPELINE",
+        "title": "SENSORPULSE-MONITOR — SYSTEM & IOT TELEMETRY ANOMALY PIPELINE",
         "lang": "Language: ENGLISH [EN]",
         "menu": [
-            "1. Seed Simulated Sensor Stream (SQLite)",
-            "2. Ingest Manual Sensor Reading",
-            "3. View Recent Telemetry Readings",
-            "4. Run Statistical Anomaly Detection (Z-Score)",
-            "5. Export Detected Anomalies to CSV",
-            "6. Switch Language (EN <-> ID)",
+            "1. Sample Live Ubuntu System Telemetry (CPU Load / RAM / Temp)",
+            "2. Seed Simulated Sensor Stream (SQLite)",
+            "3. Ingest Manual Telemetry Reading",
+            "4. View Recent Telemetry Readings",
+            "5. Run Statistical Anomaly Detection (Z-Score)",
+            "6. Export Detected Anomalies to CSV",
+            "7. Switch Language (EN <-> ID)",
             "0. Exit"
         ],
         "choose": "Select option: ",
-        "prompt_node": "Node ID (e.g., ESP32-RACK-01): ",
-        "prompt_metric": "Metric (temperature / humidity / power_w): ",
-        "prompt_val": "Sensor value: ",
+        "prompt_samples": "Number of snapshots to capture (1-60, default 5): ",
+        "prompt_node": "Node ID (e.g., UBUNTU-HOST-01): ",
+        "prompt_metric": "Metric (cpu_load / memory_pct / cpu_temp_c / temperature / humidity / power_w): ",
+        "prompt_val": "Reading value: ",
+        "succ_host": "Captured live Ubuntu telemetry records:",
         "succ_seed": "Inserted simulated telemetry readings:",
         "succ_ingest": "Telemetry reading stored:",
         "succ_export": "Anomaly report exported to:",
@@ -34,31 +37,35 @@ TEXTS = {
         "no_anom": "No anomalies exceeded the Z-score threshold.",
         "err_num": "Input Error: Please enter a valid number.",
         "err_EMPTY_NODE_ID": "Validation Error: Node ID cannot be empty.",
-        "err_INVALID_METRIC": "Validation Error: Metric must be temperature, humidity, or power_w.",
-        "err_INVALID_VALUE": "Validation Error: Sensor value must be finite.",
+        "err_INVALID_METRIC": "Validation Error: Unsupported metric name.",
+        "err_INVALID_VALUE": "Validation Error: Reading value must be finite.",
+        "err_INVALID_SAMPLE_COUNT": "Validation Error: Snapshot count must be between 1 and 60.",
         "err_INSUFFICIENT_SAMPLES": "Validation Error: Samples per metric must be >= 5.",
-        "err_NO_READINGS": "Error: No sensor readings found in SQLite database.",
+        "err_NO_READINGS": "Error: No telemetry readings found in SQLite database.",
         "err_NO_ANOMALIES_TO_EXPORT": "Error: Run anomaly detection first or no anomalies available to export.",
         "invalid": "Invalid menu selection.",
         "pause": "\nPress [Enter] to continue...",
         "bye": "Exiting SensorPulse-Monitor. Stay sharp!"
     },
     "ID": {
-        "title": "SENSORPULSE-MONITOR — PIPELINE TELEMETRI IOT & DETEKSI ANOMALI",
+        "title": "SENSORPULSE-MONITOR — PIPELINE TELEMETRI SISTEM & DETEKSI ANOMALI",
         "lang": "Bahasa: INDONESIA [ID]",
         "menu": [
-            "1. Isi Data Simulasi Sensor (SQLite)",
-            "2. Input Pembacaan Sensor Manual",
-            "3. Lihat Data Telemetri Terbaru",
-            "4. Jalankan Deteksi Anomali Statistik (Z-Score)",
-            "5. Ekspor Anomali Terdeteksi ke CSV",
-            "6. Ganti Bahasa / Switch Language (ID <-> EN)",
+            "1. Ambil Data Telemetri Laptop Ubuntu Langsung (CPU Load / RAM / Suhu)",
+            "2. Isi Data Simulasi Sensor (SQLite)",
+            "3. Input Pembacaan Telemetri Manual",
+            "4. Lihat Data Telemetri Terbaru",
+            "5. Jalankan Deteksi Anomali Statistik (Z-Score)",
+            "6. Ekspor Anomali Terdeteksi ke CSV",
+            "7. Ganti Bahasa / Switch Language (ID <-> EN)",
             "0. Keluar"
         ],
         "choose": "Pilih menu: ",
-        "prompt_node": "Node ID (mis. ESP32-RACK-01): ",
-        "prompt_metric": "Metrik (temperature / humidity / power_w): ",
-        "prompt_val": "Nilai sensor: ",
+        "prompt_samples": "Jumlah snapshot yang diambil (1-60, default 5): ",
+        "prompt_node": "Node ID (mis. UBUNTU-HOST-01): ",
+        "prompt_metric": "Metrik (cpu_load / memory_pct / cpu_temp_c / temperature / humidity / power_w): ",
+        "prompt_val": "Nilai pembacaan: ",
+        "succ_host": "Berhasil merekam data telemetri Ubuntu:",
         "succ_seed": "Jumlah data simulasi telemetri masuk:",
         "succ_ingest": "Data telemetri tersimpan:",
         "succ_export": "Laporan anomali berhasil diekspor ke:",
@@ -66,8 +73,9 @@ TEXTS = {
         "no_anom": "Tidak ada anomali yang melewati batas Z-score.",
         "err_num": "Error Input: Masukkan angka yang valid.",
         "err_EMPTY_NODE_ID": "Error Validasi: Node ID wajib diisi.",
-        "err_INVALID_METRIC": "Error Validasi: Metrik harus temperature, humidity, atau power_w.",
-        "err_INVALID_VALUE": "Error Validasi: Nilai sensor harus angka valid.",
+        "err_INVALID_METRIC": "Error Validasi: Nama metrik tidak dikenali.",
+        "err_INVALID_VALUE": "Error Validasi: Nilai pembacaan harus angka valid.",
+        "err_INVALID_SAMPLE_COUNT": "Error Validasi: Jumlah snapshot harus antara 1 sampai 60.",
         "err_INSUFFICIENT_SAMPLES": "Error Validasi: Jumlah sampel per metrik minimal 5.",
         "err_NO_READINGS": "Error: Belum ada data telemetri di database SQLite.",
         "err_NO_ANOMALIES_TO_EXPORT": "Error: Jalankan deteksi anomali dulu atau belum ada anomali untuk diekspor.",
@@ -94,35 +102,35 @@ class SensorPulseCLI:
 
     def header(self):
         self.clear()
-        print(f"{CYAN}{BOLD}{'=' * 82}{RESET}")
+        print(f"{CYAN}{BOLD}{'=' * 84}{RESET}")
         print(f"{CYAN}{BOLD}  {self.t('title')}{RESET}")
         print(f"{YELLOW}  {self.t('lang')} | Z-Score Threshold: {self.engine.z_threshold}{RESET}")
-        print(f"{CYAN}{BOLD}{'=' * 82}{RESET}\n")
+        print(f"{CYAN}{BOLD}{'=' * 84}{RESET}\n")
 
     def render_readings(self, rows: list):
-        print(f"{BOLD}{'ID':<5} | {'TIMESTAMP':<19} | {'NODE ID':<15} | {'METRIC':<12} | {'VALUE':>10}{RESET}")
-        print("-" * 74)
+        print(f"{BOLD}{'ID':<5} | {'TIMESTAMP':<19} | {'NODE ID':<18} | {'METRIC':<12} | {'VALUE':>10}{RESET}")
+        print("-" * 78)
         for r in rows:
             print(
-                f"{r['id']:<5} | {r['timestamp']:<19} | {r['node_id']:<15} | "
-                f"{r['metric']:<12} | {r['value']:>7.2f} {r['unit']}"
+                f"{r['id']:<5} | {r['timestamp']:<19} | {r['node_id']:<18} | "
+                f"{r['metric']:<12} | {r['value']:>6.2f} {r['unit']}"
             )
-        print("-" * 74)
+        print("-" * 78)
 
     def render_anomalies(self, events: list):
         print(f"\n{RED}{BOLD}>> {self.t('anom_hdr')}{RESET}")
         if not events:
             print(f"  {GREEN}{self.t('no_anom')}{RESET}")
             return
-        print(f"{BOLD}{'NODE ID':<15} | {'METRIC':<11} | {'VAL':>8} | {'MEAN':>8} | {'Z-SCORE':>8} | {'SEV':<6}{RESET}")
-        print("-" * 75)
+        print(f"{BOLD}{'NODE ID':<18} | {'METRIC':<11} | {'VAL':>8} | {'MEAN':>8} | {'Z-SCORE':>8} | {'SEV':<6}{RESET}")
+        print("-" * 78)
         for ev in events:
             sev_color = RED if ev["severity"] == "HIGH" else YELLOW
             print(
-                f"{ev['node_id']:<15} | {ev['metric']:<11} | {ev['value']:>8.2f} | "
+                f"{ev['node_id']:<18} | {ev['metric']:<11} | {ev['value']:>8.2f} | "
                 f"{ev['baseline_mean']:>8.2f} | {ev['z_score']:>+8.2f} | {sev_color}{ev['severity']:<6}{RESET}"
             )
-        print("-" * 75)
+        print("-" * 78)
 
     def run(self):
         try:
@@ -134,11 +142,19 @@ class SensorPulseCLI:
 
                 try:
                     if choice == "1":
+                        raw = input(f"\n{self.t('prompt_samples')}").strip()
+                        count = int(raw) if raw else 5
+                        recs = self.engine.sample_local_host(samples=count, interval_sec=0.4)
+                        print(f"\n{GREEN}{self.t('succ_host')} {len(recs)}{RESET}")
+                        self.render_readings(recs)
+                        self.pause()
+
+                    elif choice == "2":
                         count = self.engine.seed_simulated_stream(samples_per_metric=24)
                         print(f"\n{GREEN}{self.t('succ_seed')} {count}{RESET}")
                         self.pause()
 
-                    elif choice == "2":
+                    elif choice == "3":
                         self.header()
                         node_id = input(self.t("prompt_node"))
                         metric = input(self.t("prompt_metric"))
@@ -150,24 +166,24 @@ class SensorPulseCLI:
                         )
                         self.pause()
 
-                    elif choice == "3":
+                    elif choice == "4":
                         self.header()
                         rows = self.engine.get_recent_readings(limit=20)
                         self.render_readings(rows)
                         self.pause()
 
-                    elif choice == "4":
+                    elif choice == "5":
                         self.header()
                         events = self.engine.detect_anomalies()
                         self.render_anomalies(events)
                         self.pause()
 
-                    elif choice == "5":
+                    elif choice == "6":
                         out = self.engine.export_anomalies_csv()
                         print(f"\n{GREEN}{self.t('succ_export')} {CYAN}{out}{RESET}")
                         self.pause()
 
-                    elif choice == "6":
+                    elif choice == "7":
                         self.lang = "ID" if self.lang == "EN" else "EN"
 
                     elif choice == "0":

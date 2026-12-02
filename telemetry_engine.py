@@ -2,14 +2,20 @@ import csv
 import math
 import os
 import random
+import socket
+import time
 from datetime import datetime, timedelta
 from db import DEFAULT_DB_PATH, get_connection, init_db
+from host_metrics import collect_host_snapshot
 
 REPORT_DIR = "reports"
 VALID_METRICS = {
     "temperature": "C",
     "humidity": "%",
-    "power_w": "W"
+    "power_w": "W",
+    "cpu_load": "load",
+    "memory_pct": "%",
+    "cpu_temp_c": "C"
 }
 
 
@@ -68,6 +74,30 @@ class SensorPulseEngine:
             "value": val,
             "unit": unit
         }
+
+    def sample_local_host(self, samples: int = 5, interval_sec: float = 0.5) -> list:
+        """Capture live telemetry readings directly from the local Ubuntu machine."""
+        if samples < 1 or samples > 60:
+            raise TelemetryException("INVALID_SAMPLE_COUNT")
+
+        host_node = f"UBUNTU-{socket.gethostname().upper()}"
+        recorded = []
+
+        for idx in range(samples):
+            snap = collect_host_snapshot()
+            ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            for metric_name, val in snap.items():
+                rec = self.ingest_reading(
+                    node_id=host_node,
+                    metric=metric_name,
+                    value=val,
+                    timestamp=ts
+                )
+                recorded.append(rec)
+            if idx < samples - 1 and interval_sec > 0:
+                time.sleep(interval_sec)
+
+        return recorded
 
     def seed_simulated_stream(self, samples_per_metric: int = 24) -> int:
         if samples_per_metric < 5:
@@ -129,7 +159,6 @@ class SensorPulseEngine:
         if not rows:
             raise TelemetryException("NO_READINGS")
 
-        # Group values by metric to compute baseline mean and population std dev
         by_metric = {}
         for r in rows:
             by_metric.setdefault(r["metric"], []).append(r["value"])

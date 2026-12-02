@@ -14,6 +14,13 @@ class TestSensorPulseEngine(unittest.TestCase):
         self.engine.close()
         self.temp_dir.cleanup()
 
+    def test_sample_local_host_telemetry(self):
+        records = self.engine.sample_local_host(samples=2, interval_sec=0.0)
+        self.assertGreaterEqual(len(records), 4)
+        metrics_seen = {r["metric"] for r in records}
+        self.assertIn("cpu_load", metrics_seen)
+        self.assertIn("memory_pct", metrics_seen)
+
     def test_seed_and_detect_anomalies(self):
         count = self.engine.seed_simulated_stream(samples_per_metric=24)
         self.assertEqual(count, 72)
@@ -34,6 +41,7 @@ class TestSensorPulseEngine(unittest.TestCase):
         self.engine.detect_anomalies()
         out_csv = self.engine.export_anomalies_csv(output_dir=self.temp_dir.name)
         self.assertTrue(os.path.exists(out_csv))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
