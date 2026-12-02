@@ -140,7 +140,7 @@ class SensorPulseEngine:
         return [dict(row) for row in cur.fetchall()]
 
     def get_metric_summary(self) -> list:
-        """Return count, min, mean, and max per metric stored in SQLite."""
+        """Return count, min, mean, max, latest, and delta per metric stored in SQLite."""
         cur = self.conn.cursor()
         cur.execute(
             """
@@ -160,13 +160,17 @@ class SensorPulseEngine:
 
         summary = []
         for (metric_name, unit), vals in sorted(grouped.items()):
+            latest_val = vals[-1]
+            delta_val = (vals[-1] - vals[-2]) if len(vals) >= 2 else 0.0
             summary.append({
                 "metric": metric_name,
                 "unit": unit,
                 "count": len(vals),
                 "min": round(min(vals), 2),
                 "mean": round(sum(vals) / len(vals), 2),
-                "max": round(max(vals), 2)
+                "max": round(max(vals), 2),
+                "latest": round(latest_val, 2),
+                "delta": round(delta_val, 2)
             })
         return summary
 

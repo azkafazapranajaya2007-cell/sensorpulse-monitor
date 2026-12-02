@@ -21,13 +21,14 @@ class TestSensorPulseEngine(unittest.TestCase):
         self.assertIn("cpu_load", metrics_seen)
         self.assertIn("memory_pct", metrics_seen)
 
-    def test_metric_summary(self):
-        self.engine.sample_local_host(samples=2, interval_sec=0.0)
+    def test_metric_summary_with_latest_and_delta(self):
+        self.engine.ingest_reading("UBUNTU-HOST-01", "cpu_load", 1.10, "2026-12-02 19:00:00")
+        self.engine.ingest_reading("UBUNTU-HOST-01", "cpu_load", 1.45, "2026-12-02 19:01:00")
         summary = self.engine.get_metric_summary()
-        self.assertGreater(len(summary), 0)
-        for item in summary:
-            self.assertEqual(item["count"], 2)
-            self.assertLessEqual(item["min"], item["max"])
+        cpu_row = next(item for item in summary if item["metric"] == "cpu_load")
+        self.assertEqual(cpu_row["count"], 2)
+        self.assertEqual(cpu_row["latest"], 1.45)
+        self.assertAlmostEqual(cpu_row["delta"], 0.35, places=2)
 
     def test_seed_and_detect_anomalies(self):
         count = self.engine.seed_simulated_stream(samples_per_metric=24)

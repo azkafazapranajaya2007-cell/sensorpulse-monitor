@@ -19,7 +19,7 @@ TEXTS = {
             "2. Seed Simulated Sensor Stream (SQLite)",
             "3. Ingest Manual Telemetry Reading",
             "4. View Recent Telemetry Readings",
-            "5. View Metric Summary (Count / Min / Mean / Max)",
+            "5. View Metric Summary (Count / Min / Mean / Max / Latest / Delta)",
             "6. Run Statistical Anomaly Detection (Z-Score)",
             "7. Export Detected Anomalies to CSV",
             "8. Switch Language (EN <-> ID)",
@@ -57,7 +57,7 @@ TEXTS = {
             "2. Isi Data Simulasi Sensor (SQLite)",
             "3. Input Pembacaan Telemetri Manual",
             "4. Lihat Data Telemetri Terbaru",
-            "5. Lihat Ringkasan Metrik (Jumlah / Min / Rata-rata / Maks)",
+            "5. Lihat Ringkasan Metrik (Jumlah / Min / Rata-rata / Maks / Terakhir / Delta)",
             "6. Jalankan Deteksi Anomali Statistik (Z-Score)",
             "7. Ekspor Anomali Terdeteksi ke CSV",
             "8. Ganti Bahasa / Switch Language (ID <-> EN)",
@@ -123,14 +123,19 @@ class SensorPulseCLI:
 
     def render_summary(self, rows: list):
         print(f"{GREEN}{BOLD}>> {self.t('sum_hdr')}{RESET}")
-        print(f"{BOLD}{'METRIC':<13} | {'COUNT':>6} | {'MIN':>8} | {'MEAN':>8} | {'MAX':>8} | {'UNIT':<6}{RESET}")
-        print("-" * 64)
+        print(
+            f"{BOLD}{'METRIC':<13} | {'CNT':>4} | {'MIN':>7} | {'MEAN':>7} | "
+            f"{'MAX':>7} | {'LATEST':>7} | {'DELTA':>8} | {'UNIT':<5}{RESET}"
+        )
+        print("-" * 82)
         for s in rows:
+            delta_color = GREEN if s["delta"] <= 0 else YELLOW
             print(
-                f"{s['metric']:<13} | {s['count']:>6} | {s['min']:>8.2f} | "
-                f"{s['mean']:>8.2f} | {s['max']:>8.2f} | {s['unit']:<6}"
+                f"{s['metric']:<13} | {s['count']:>4} | {s['min']:>7.2f} | "
+                f"{s['mean']:>7.2f} | {s['max']:>7.2f} | {s['latest']:>7.2f} | "
+                f"{delta_color}{s['delta']:>+8.2f}{RESET} | {s['unit']:<5}"
             )
-        print("-" * 64)
+        print("-" * 82)
 
     def render_anomalies(self, events: list):
         print(f"\n{RED}{BOLD}>> {self.t('anom_hdr')}{RESET}")
@@ -227,3 +232,4 @@ class SensorPulseCLI:
 
 if __name__ == "__main__":
     SensorPulseCLI().run()
+
