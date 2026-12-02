@@ -205,10 +205,78 @@ class SensorPulseEngine:
             })
         return statuses
 
-    def detect_anomalies(self, metric: str = "") -> list:
-        m_filter = metric.strip().lower()
-        cur = self.conn.cursor()
+    def _run_global_zscore_on_rows(self, rows: list, now_str: str) -> list:
+        by_metric = {}
+        for r in rows:
+            by_metric.setdefault(r["metric"], []).append(r["value"])
 
+        stats = {}
+        for m_name, vals in by_metric.items():
+            mean_v = sum(vals) / len(vals)
+            variance = sum((x - mean_v) ** 2 for x in vals) / len(vals)
+            std_v = math.sqrt(variance)
+            stats[m_name] = (mean_v, std_v)
+
+        detected = []
+        for r in rows:
+            mean_v, std_v = stats[r["metric"]]
+            if std_v == 0:
+                continue
+            z_score = (r["value"] - mean_v) / std_v
+            if abs(z_score) >= self.z_threshold:
+                severity = "HIGH" if abs(z_score) >= 3.0 else "MEDIUM"
+                detected.append({
+                    "detected_at": now_str,
+                    "node_id": r["node_id"],
+                    "metric": r["metric"],
+                    "value": r["value"],
+                    "baseline_mean": round(mean_v, 2),
+                    "z_score": round(z_score, 2),
+                    "severity": severity,
+                    "method": "global_zscore"
+                })
+        return detected
+
+    def _run_rolling_zscore_on_rows(self, rows: list, now_str: str, window: int = 6) -> list:
+        if window < 3:
+            raise TelemetryException("INVALID_WINDOW_SIZE")
+
+        histories = {}
+        detected = []
+
+        for r in rows:
+            m_name = r["metric"]
+            hist = histories.setdefault(m_name, [])
+            if len(hist) >= window:
+                win_vals = hist[-window:]
+                mean_v = sum(win_vals) / len(win_vals)
+                variance = sum((x - mean_v) ** 2 for x in win_vals) / len(win_vals)
+                std_v = math.sqrt(variance)
+                if std_v > 0:
+                    z_score = (r["value"] - mean_v) / std_v
+                    if abs(z_score) >= self.z_threshold:
+                        severity = "HIGH" if abs(z_score) >= 3.0 else "MEDIUM"
+                        detected.append({
+                            "detected_at": now_str,
+                            "node_id": r["node_id"],
+                            "metric": m_name,
+                            "value": r["value"],
+                            "baseline_mean": round(mean_v, 2),
+                            "z_score": round(z_score, 2),
+                            "severity": severity,
+                            "method": f"rolling_zscore_w{window}"
+                        })
+            hist.append(r["value"])
+
+        return detected
+
+    def detect_anomalies(self, metric: str = "", method: str = "global", window: int = 6) -> list:
+        m_filter = metric.strip().lower()
+        mode = method.strip().lower()
+        if mode not in {"global", "rolling"}:
+            raise TelemetryException("INVALID_METHOD")
+
+        cur = self.conn.cursor()
         if m_filter:
             if m_filter not in VALID_METRICS:
                 raise TelemetryException("INVALID_METRIC")
@@ -225,58 +293,84 @@ class SensorPulseEngine:
         if not rows:
             raise TelemetryException("NO_READINGS")
 
-        by_metric = {}
-        for r in rows:
-            by_metric.setdefault(r["metric"], []).append(r["value"])
-
-        stats = {}
-        for m_name, vals in by_metric.items():
-            mean_v = sum(vals) / len(vals)
-            variance = sum((x - mean_v) ** 2 for x in vals) / len(vals)
-            std_v = math.sqrt(variance)
-            stats[m_name] = (mean_v, std_v)
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if mode == "rolling":
+            detected = self._run_rolling_zscore_on_rows(rows, now_str, window=window)
+        else:
+            detected = self._run_global_zscore_on_rows(rows, now_str)
 
         cur.execute("DELETE FROM anomaly_events" + (" WHERE metric = ?" if m_filter else ""), (m_filter,) if m_filter else ())
-
-        detected = []
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-        for r in rows:
-            mean_v, std_v = stats[r["metric"]]
-            if std_v == 0:
-                continue
-            z_score = (r["value"] - mean_v) / std_v
-            if abs(z_score) >= self.z_threshold:
-                severity = "HIGH" if abs(z_score) >= 3.0 else "MEDIUM"
-                event = {
-                    "detected_at": now_str,
-                    "node_id": r["node_id"],
-                    "metric": r["metric"],
-                    "value": r["value"],
-                    "baseline_mean": round(mean_v, 2),
-                    "z_score": round(z_score, 2),
-                    "severity": severity
-                }
-                cur.execute(
-                    """
-                    INSERT INTO anomaly_events
-                        (detected_at, node_id, metric, value, baseline_mean, z_score, severity)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        event["detected_at"],
-                        event["node_id"],
-                        event["metric"],
-                        event["value"],
-                        event["baseline_mean"],
-                        event["z_score"],
-                        event["severity"]
-                    )
+        for event in detected:
+            cur.execute(
+                """
+                INSERT INTO anomaly_events
+                    (detected_at, node_id, metric, value, baseline_mean, z_score, severity)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    event["detected_at"],
+                    event["node_id"],
+                    event["metric"],
+                    event["value"],
+                    event["baseline_mean"],
+                    event["z_score"],
+                    event["severity"]
                 )
-                detected.append(event)
+            )
 
         self.conn.commit()
         return detected
+
+    def evaluate_detectors(self, window: int = 6) -> list:
+        """Compare Global Z-Score vs Rolling Z-Score on a deterministic synthetic benchmark."""
+        if window < 3:
+            raise TelemetryException("INVALID_WINDOW_SIZE")
+
+        rng = random.Random(101)
+        series = []
+        anomaly_indices = {10, 21}
+
+        for idx in range(26):
+            if idx in anomaly_indices:
+                val = round(36.0 if idx == 10 else 17.5, 2)
+                series.append((val, True))
+            else:
+                val = round(rng.gauss(26.0, 1.0), 2)
+                series.append((val, False))
+
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        synthetic_rows = [
+            {"id": i + 1, "timestamp": now_str, "node_id": "BENCH-01", "metric": "temperature", "value": val, "unit": "C"}
+            for i, (val, _) in enumerate(series)
+        ]
+
+        candidates = {
+            "global_zscore": self._run_global_zscore_on_rows(synthetic_rows, now_str),
+            f"rolling_zscore_w{window}": self._run_rolling_zscore_on_rows(synthetic_rows, now_str, window=window),
+        }
+
+        results = []
+        for name, events in candidates.items():
+            pred_vals = {ev["value"] for ev in events}
+            tp = sum(1 for val, is_anom in series if is_anom and val in pred_vals)
+            fp = sum(1 for val, is_anom in series if (not is_anom) and val in pred_vals)
+            fn = sum(1 for val, is_anom in series if is_anom and val not in pred_vals)
+
+            precision = (tp / (tp + fp)) if (tp + fp) > 0 else 0.0
+            recall = (tp / (tp + fn)) if (tp + fn) > 0 else 0.0
+            f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
+
+            results.append({
+                "detector": name,
+                "tp": tp,
+                "fp": fp,
+                "fn": fn,
+                "precision": round(precision, 4),
+                "recall": round(recall, 4),
+                "f1_score": round(f1, 4),
+            })
+
+        return results
 
     def export_anomalies_csv(self, output_dir: str = REPORT_DIR) -> str:
         cur = self.conn.cursor()

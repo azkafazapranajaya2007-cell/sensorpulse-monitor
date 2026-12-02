@@ -36,12 +36,26 @@ class TestSensorPulseEngine(unittest.TestCase):
         mem_row = next(item for item in statuses if item["metric"] == "memory_pct")
         self.assertEqual(mem_row["status"], "ALERT")
 
-    def test_seed_and_detect_anomalies(self):
+    def test_seed_and_detect_anomalies_global_and_rolling(self):
         count = self.engine.seed_simulated_stream(samples_per_metric=24)
         self.assertEqual(count, 72)
 
-        anomalies = self.engine.detect_anomalies()
-        self.assertGreater(len(anomalies), 0)
+        global_anom = self.engine.detect_anomalies(method="global")
+        self.assertGreater(len(global_anom), 0)
+
+        rolling_anom = self.engine.detect_anomalies(method="rolling", window=6)
+        self.assertGreater(len(rolling_anom), 0)
+
+    def test_evaluate_detectors_metrics(self):
+        eval_rows = self.engine.evaluate_detectors(window=6)
+        self.assertEqual(len(eval_rows), 2)
+        for row in eval_rows:
+            self.assertGreaterEqual(row["precision"], 0.0)
+            self.assertLessEqual(row["precision"], 1.0)
+            self.assertGreaterEqual(row["recall"], 0.0)
+            self.assertLessEqual(row["recall"], 1.0)
+            self.assertGreaterEqual(row["f1_score"], 0.0)
+            self.assertLessEqual(row["f1_score"], 1.0)
 
     def test_manual_ingest_and_invalid_metric(self):
         rec = self.engine.ingest_reading("ESP32-TEST-01", "temperature", 27.5, "2026-12-01 10:00:00")

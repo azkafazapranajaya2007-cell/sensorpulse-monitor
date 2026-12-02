@@ -21,9 +21,11 @@ TEXTS = {
             "4. View Recent Telemetry Readings",
             "5. View Metric Summary (Count / Min / Mean / Max / Latest / Delta)",
             "6. View Metric Health Status (OK / WATCH / ALERT)",
-            "7. Run Statistical Anomaly Detection (Z-Score)",
-            "8. Export Detected Anomalies to CSV",
-            "9. Switch Language (EN <-> ID)",
+            "7. Run Anomaly Detection — Global Z-Score",
+            "8. Run Anomaly Detection — Rolling Z-Score (Window=6)",
+            "9. Evaluate Detectors (Precision / Recall / F1-Score)",
+            "10. Export Detected Anomalies to CSV",
+            "11. Switch Language (EN <-> ID)",
             "0. Exit"
         ],
         "choose": "Select option: ",
@@ -37,6 +39,7 @@ TEXTS = {
         "succ_export": "Anomaly report exported to:",
         "sum_hdr": "TELEMETRY METRIC SUMMARY",
         "hlth_hdr": "LATEST TELEMETRY HEALTH STATUS",
+        "eval_hdr": "DETECTOR EVALUATION BENCHMARK",
         "anom_hdr": "DETECTED TELEMETRY ANOMALIES",
         "no_anom": "No anomalies exceeded the Z-score threshold.",
         "err_num": "Input Error: Please enter a valid number.",
@@ -45,6 +48,8 @@ TEXTS = {
         "err_INVALID_VALUE": "Validation Error: Reading value must be finite.",
         "err_INVALID_SAMPLE_COUNT": "Validation Error: Snapshot count must be between 1 and 60.",
         "err_INSUFFICIENT_SAMPLES": "Validation Error: Samples per metric must be >= 5.",
+        "err_INVALID_WINDOW_SIZE": "Validation Error: Rolling window size must be >= 3.",
+        "err_INVALID_METHOD": "Validation Error: Unsupported detection method.",
         "err_NO_READINGS": "Error: No telemetry readings found in SQLite database.",
         "err_NO_ANOMALIES_TO_EXPORT": "Error: Run anomaly detection first or no anomalies available to export.",
         "invalid": "Invalid menu selection.",
@@ -61,9 +66,11 @@ TEXTS = {
             "4. Lihat Data Telemetri Terbaru",
             "5. Lihat Ringkasan Metrik (Jumlah / Min / Rata-rata / Maks / Terakhir / Delta)",
             "6. Cek Status Kondisi Metrik (OK / WATCH / ALERT)",
-            "7. Jalankan Deteksi Anomali Statistik (Z-Score)",
-            "8. Ekspor Anomali Terdeteksi ke CSV",
-            "9. Ganti Bahasa / Switch Language (ID <-> EN)",
+            "7. Deteksi Anomali — Global Z-Score",
+            "8. Deteksi Anomali — Rolling Z-Score (Window=6)",
+            "9. Evaluasi Detektor (Precision / Recall / F1-Score)",
+            "10. Ekspor Anomali Terdeteksi ke CSV",
+            "11. Ganti Bahasa / Switch Language (ID <-> EN)",
             "0. Keluar"
         ],
         "choose": "Pilih menu: ",
@@ -77,6 +84,7 @@ TEXTS = {
         "succ_export": "Laporan anomali berhasil diekspor ke:",
         "sum_hdr": "RINGKASAN STATISTIK METRIK TELEMETRI",
         "hlth_hdr": "STATUS KONDISI METRIK TERAKHIR",
+        "eval_hdr": "EVALUASI PERBANDINGAN METODE DETEKSI",
         "anom_hdr": "ANOMALI TELEMETRI TERDETEKSI",
         "no_anom": "Tidak ada anomali yang melewati batas Z-score.",
         "err_num": "Error Input: Masukkan angka yang valid.",
@@ -85,6 +93,8 @@ TEXTS = {
         "err_INVALID_VALUE": "Error Validasi: Nilai pembacaan harus angka valid.",
         "err_INVALID_SAMPLE_COUNT": "Error Validasi: Jumlah snapshot harus antara 1 sampai 60.",
         "err_INSUFFICIENT_SAMPLES": "Error Validasi: Jumlah sampel per metrik minimal 5.",
+        "err_INVALID_WINDOW_SIZE": "Error Validasi: Ukuran rolling window minimal 3.",
+        "err_INVALID_METHOD": "Error Validasi: Metode deteksi tidak dikenali.",
         "err_NO_READINGS": "Error: Belum ada data telemetri di database SQLite.",
         "err_NO_ANOMALIES_TO_EXPORT": "Error: Jalankan deteksi anomali dulu atau belum ada anomali untuk diekspor.",
         "invalid": "Pilihan menu tidak valid.",
@@ -153,6 +163,20 @@ class SensorPulseCLI:
                 f"{h['unit']:<5} | {st_color}{st:<7}{RESET}"
             )
         print("-" * 58)
+
+    def render_evaluation(self, rows: list):
+        print(f"{CYAN}{BOLD}>> {self.t('eval_hdr')}{RESET}")
+        print(
+            f"{BOLD}{'DETECTOR':<20} | {'TP':>3} | {'FP':>3} | {'FN':>3} | "
+            f"{'PREC':>7} | {'REC':>7} | {'F1':>7}{RESET}"
+        )
+        print("-" * 74)
+        for r in rows:
+            print(
+                f"{r['detector']:<20} | {r['tp']:>3} | {r['fp']:>3} | {r['fn']:>3} | "
+                f"{r['precision']:>7.4f} | {r['recall']:>7.4f} | {GREEN}{r['f1_score']:>7.4f}{RESET}"
+            )
+        print("-" * 74)
 
     def render_anomalies(self, events: list):
         print(f"\n{RED}{BOLD}>> {self.t('anom_hdr')}{RESET}")
@@ -223,16 +247,28 @@ class SensorPulseCLI:
 
                     elif choice == "7":
                         self.header()
-                        events = self.engine.detect_anomalies()
+                        events = self.engine.detect_anomalies(method="global")
                         self.render_anomalies(events)
                         self.pause()
 
                     elif choice == "8":
+                        self.header()
+                        events = self.engine.detect_anomalies(method="rolling", window=6)
+                        self.render_anomalies(events)
+                        self.pause()
+
+                    elif choice == "9":
+                        self.header()
+                        metrics_eval = self.engine.evaluate_detectors(window=6)
+                        self.render_evaluation(metrics_eval)
+                        self.pause()
+
+                    elif choice == "10":
                         out = self.engine.export_anomalies_csv()
                         print(f"\n{GREEN}{self.t('succ_export')} {CYAN}{out}{RESET}")
                         self.pause()
 
-                    elif choice == "9":
+                    elif choice == "11":
                         self.lang = "ID" if self.lang == "EN" else "EN"
 
                     elif choice == "0":
@@ -255,4 +291,3 @@ class SensorPulseCLI:
 
 if __name__ == "__main__":
     SensorPulseCLI().run()
-
