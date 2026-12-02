@@ -1,19 +1,21 @@
-# SensorPulse-Monitor — IoT Telemetry & Anomaly Detection Pipeline
+# SensorPulse-Monitor — System & IoT Telemetry Anomaly Pipeline
 
-A modular, zero-dependency command-line IoT telemetry ingestion and statistical anomaly detection pipeline built with Python 3 and SQLite. Designed to store multi-metric sensor readings (`temperature`, `humidity`, `power_w`), compute baseline statistics and Z-scores from scratch, log detected anomalies in SQLite, and export anomaly reports to CSV.
+A modular, zero-dependency command-line telemetry ingestion and statistical anomaly detection pipeline built with Python 3 and SQLite. Designed to collect live Ubuntu host metrics (`cpu_load`, `memory_pct`, and optional thermal zone temperatures via `/proc` and `/sys`) as well as simulated/manual sensor streams, store readings and anomaly events in SQLite, compute Z-scores from scratch, and export reports to CSV.
 
 ## Key Features
-- **SQLite Telemetry Persistence:** Stores structured sensor readings and detected anomaly events in `data/telemetry.db` using Python's built-in `sqlite3`.
-- **Simulated & Manual Ingestion:** Includes a deterministic telemetry stream generator and interactive manual input with metric and value validation.
-- **Z-Score Anomaly Detection:** Computes metric baseline averages and population standard deviations to flag outliers (`|z| >= threshold`) with `MEDIUM` / `HIGH` severity levels.
+- **Live Ubuntu Host Telemetry (`host_metrics.py`):** Reads 1-minute CPU load average (`/proc/loadavg`), RAM usage percentage (`/proc/meminfo`), and thermal zone readings (`/sys/class/thermal`) with zero external dependencies or hardware cost.
+- **SQLite Telemetry Persistence:** Stores sensor readings and detected anomaly events in `data/telemetry.db` using Python's built-in `sqlite3`.
+- **Simulated & Manual Ingestion:** Supports deterministic synthetic telemetry streams and interactive manual reading ingestion with metric and value validation.
+- **Z-Score Anomaly Detection:** Computes per-metric baseline averages and population standard deviations to flag outliers (`|z| >= threshold`) with `MEDIUM` / `HIGH` severity levels.
 - **CSV Anomaly Reporting:** Exports timestamped anomaly audit files to `reports/`.
 - **Bilingual CLI (`EN` / `ID`) & Unit Tests:** Supports runtime language switching and includes `unittest` coverage in `test_monitor.py`.
 
 ## Project Structure
 ```text
 sensorpulse-monitor/
-├── main.py            # Bilingual CLI interface for ingestion, anomaly runs, and exports
-├── telemetry_engine.py# Ingestion logic, Z-score anomaly detector, & CSV exporter
+├── main.py            # Bilingual CLI interface for host sampling, anomaly runs, and exports
+├── telemetry_engine.py# Host sampling, ingestion, Z-score anomaly detector, & CSV exporter
+├── host_metrics.py    # Zero-dependency Ubuntu /proc and thermal telemetry collector
 ├── db.py              # SQLite connection helper and schema initialization
 ├── test_monitor.py    # Automated unit tests using Python's unittest
 ├── data/              # Auto-generated SQLite database (git-ignored)
@@ -37,18 +39,16 @@ sensorpulse-monitor/
 
 ## Sample Terminal Output
 ```text
-==================================================================================
-  SENSORPULSE-MONITOR — IOT TELEMETRY & ANOMALY PIPELINE
+====================================================================================
+  SENSORPULSE-MONITOR — SYSTEM & IOT TELEMETRY ANOMALY PIPELINE
   Language: ENGLISH [EN] | Z-Score Threshold: 2.0
-==================================================================================
+====================================================================================
 
 >> DETECTED TELEMETRY ANOMALIES
-NODE ID         | METRIC      |      VAL |     MEAN |  Z-SCORE | SEV
----------------------------------------------------------------------------
-ESP32-RACK-01   | temperature |    34.50 |    26.64 |    +3.87 | HIGH
-ESP32-RACK-01   | temperature |    36.20 |    26.64 |    +4.70 | HIGH
-ESP32-RACK-01   | humidity    |    72.00 |    52.49 |    +4.23 | HIGH
-ESP8266-PWR-02  | power_w     |   215.00 |   151.08 |    +3.48 | HIGH
-ESP8266-PWR-02  | power_w     |   230.00 |   151.08 |    +4.29 | HIGH
----------------------------------------------------------------------------
+NODE ID            | METRIC      |      VAL |     MEAN |  Z-SCORE | SEV
+------------------------------------------------------------------------------
+UBUNTU-HOST-01     | cpu_load    |     4.85 |     1.42 |    +3.61 | HIGH
+ESP32-RACK-01      | temperature |    36.20 |    26.64 |    +4.70 | HIGH
+ESP8266-PWR-02     | power_w     |   230.00 |   151.08 |    +4.29 | HIGH
+------------------------------------------------------------------------------
 ```
