@@ -139,6 +139,37 @@ class SensorPulseEngine:
         )
         return [dict(row) for row in cur.fetchall()]
 
+    def get_metric_summary(self) -> list:
+        """Return count, min, mean, and max per metric stored in SQLite."""
+        cur = self.conn.cursor()
+        cur.execute(
+            """
+            SELECT metric, unit, value
+            FROM sensor_readings
+            ORDER BY id ASC
+            """
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        if not rows:
+            raise TelemetryException("NO_READINGS")
+
+        grouped = {}
+        for r in rows:
+            key = (r["metric"], r["unit"])
+            grouped.setdefault(key, []).append(r["value"])
+
+        summary = []
+        for (metric_name, unit), vals in sorted(grouped.items()):
+            summary.append({
+                "metric": metric_name,
+                "unit": unit,
+                "count": len(vals),
+                "min": round(min(vals), 2),
+                "mean": round(sum(vals) / len(vals), 2),
+                "max": round(max(vals), 2)
+            })
+        return summary
+
     def detect_anomalies(self, metric: str = "") -> list:
         m_filter = metric.strip().lower()
         cur = self.conn.cursor()

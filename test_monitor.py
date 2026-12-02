@@ -21,6 +21,14 @@ class TestSensorPulseEngine(unittest.TestCase):
         self.assertIn("cpu_load", metrics_seen)
         self.assertIn("memory_pct", metrics_seen)
 
+    def test_metric_summary(self):
+        self.engine.sample_local_host(samples=2, interval_sec=0.0)
+        summary = self.engine.get_metric_summary()
+        self.assertGreater(len(summary), 0)
+        for item in summary:
+            self.assertEqual(item["count"], 2)
+            self.assertLessEqual(item["min"], item["max"])
+
     def test_seed_and_detect_anomalies(self):
         count = self.engine.seed_simulated_stream(samples_per_metric=24)
         self.assertEqual(count, 72)

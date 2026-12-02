@@ -19,9 +19,10 @@ TEXTS = {
             "2. Seed Simulated Sensor Stream (SQLite)",
             "3. Ingest Manual Telemetry Reading",
             "4. View Recent Telemetry Readings",
-            "5. Run Statistical Anomaly Detection (Z-Score)",
-            "6. Export Detected Anomalies to CSV",
-            "7. Switch Language (EN <-> ID)",
+            "5. View Metric Summary (Count / Min / Mean / Max)",
+            "6. Run Statistical Anomaly Detection (Z-Score)",
+            "7. Export Detected Anomalies to CSV",
+            "8. Switch Language (EN <-> ID)",
             "0. Exit"
         ],
         "choose": "Select option: ",
@@ -33,6 +34,7 @@ TEXTS = {
         "succ_seed": "Inserted simulated telemetry readings:",
         "succ_ingest": "Telemetry reading stored:",
         "succ_export": "Anomaly report exported to:",
+        "sum_hdr": "TELEMETRY METRIC SUMMARY",
         "anom_hdr": "DETECTED TELEMETRY ANOMALIES",
         "no_anom": "No anomalies exceeded the Z-score threshold.",
         "err_num": "Input Error: Please enter a valid number.",
@@ -55,9 +57,10 @@ TEXTS = {
             "2. Isi Data Simulasi Sensor (SQLite)",
             "3. Input Pembacaan Telemetri Manual",
             "4. Lihat Data Telemetri Terbaru",
-            "5. Jalankan Deteksi Anomali Statistik (Z-Score)",
-            "6. Ekspor Anomali Terdeteksi ke CSV",
-            "7. Ganti Bahasa / Switch Language (ID <-> EN)",
+            "5. Lihat Ringkasan Metrik (Jumlah / Min / Rata-rata / Maks)",
+            "6. Jalankan Deteksi Anomali Statistik (Z-Score)",
+            "7. Ekspor Anomali Terdeteksi ke CSV",
+            "8. Ganti Bahasa / Switch Language (ID <-> EN)",
             "0. Keluar"
         ],
         "choose": "Pilih menu: ",
@@ -69,6 +72,7 @@ TEXTS = {
         "succ_seed": "Jumlah data simulasi telemetri masuk:",
         "succ_ingest": "Data telemetri tersimpan:",
         "succ_export": "Laporan anomali berhasil diekspor ke:",
+        "sum_hdr": "RINGKASAN STATISTIK METRIK TELEMETRI",
         "anom_hdr": "ANOMALI TELEMETRI TERDETEKSI",
         "no_anom": "Tidak ada anomali yang melewati batas Z-score.",
         "err_num": "Error Input: Masukkan angka yang valid.",
@@ -116,6 +120,17 @@ class SensorPulseCLI:
                 f"{r['metric']:<12} | {r['value']:>6.2f} {r['unit']}"
             )
         print("-" * 78)
+
+    def render_summary(self, rows: list):
+        print(f"{GREEN}{BOLD}>> {self.t('sum_hdr')}{RESET}")
+        print(f"{BOLD}{'METRIC':<13} | {'COUNT':>6} | {'MIN':>8} | {'MEAN':>8} | {'MAX':>8} | {'UNIT':<6}{RESET}")
+        print("-" * 64)
+        for s in rows:
+            print(
+                f"{s['metric']:<13} | {s['count']:>6} | {s['min']:>8.2f} | "
+                f"{s['mean']:>8.2f} | {s['max']:>8.2f} | {s['unit']:<6}"
+            )
+        print("-" * 64)
 
     def render_anomalies(self, events: list):
         print(f"\n{RED}{BOLD}>> {self.t('anom_hdr')}{RESET}")
@@ -174,16 +189,22 @@ class SensorPulseCLI:
 
                     elif choice == "5":
                         self.header()
+                        summary = self.engine.get_metric_summary()
+                        self.render_summary(summary)
+                        self.pause()
+
+                    elif choice == "6":
+                        self.header()
                         events = self.engine.detect_anomalies()
                         self.render_anomalies(events)
                         self.pause()
 
-                    elif choice == "6":
+                    elif choice == "7":
                         out = self.engine.export_anomalies_csv()
                         print(f"\n{GREEN}{self.t('succ_export')} {CYAN}{out}{RESET}")
                         self.pause()
 
-                    elif choice == "7":
+                    elif choice == "8":
                         self.lang = "ID" if self.lang == "EN" else "EN"
 
                     elif choice == "0":
