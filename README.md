@@ -1,6 +1,6 @@
 # SensorPulse-Monitor — System & IoT Telemetry Anomaly Pipeline
 
-A modular, zero-dependency command-line telemetry monitoring and statistical anomaly detection pipeline built with Python 3 and SQLite. Designed with a clean separation between live host/sensor data collection, SQLite persistence, metric summaries and health checks, Global vs. Rolling Z-score anomaly detection with `Precision`/`Recall`/`F1-Score` evaluation, CSV reporting, and a bilingual terminal interface (English & Indonesian).
+A modular, zero-dependency command-line and REST API telemetry monitoring and statistical anomaly detection pipeline built with Python 3 and SQLite. Designed with a clean separation between live host/sensor data collection, SQLite persistence, metric summaries and health checks, Global vs. Rolling Z-score anomaly detection with `Precision`/`Recall`/`F1-Score` evaluation, CSV reporting, a lightweight JSON REST API, and a bilingual terminal interface (English & Indonesian).
 
 ## Key Features
 - **Instant Bilingual Switcher (`EN` / `ID`):** Dynamically toggles the entire user interface, prompts, and validation messages between English and Indonesian at runtime.
@@ -9,9 +9,10 @@ A modular, zero-dependency command-line telemetry monitoring and statistical ano
   - **Simulated & Manual Streams (`telemetry_engine.py`):** Generates deterministic synthetic sensor streams (`temperature`, `humidity`, `power_w`) or ingests manual readings with `node_id`, metric, and finite-value validation.
 - **Metric Summary, Health Status & Z-Score Anomaly Detection:** Computes per-metric `count`, `min`, `mean`, `max`, `latest`, and `delta`, classifies health status (`OK`, `WATCH`, `ALERT`), and detects outliers via Global Z-score or sliding-window Rolling Z-score (`window=6`) with `MEDIUM` and `HIGH` severity levels.
 - **Detector Evaluation (`Precision`, `Recall`, `F1-Score`):** Benchmarks Global Z-score against Rolling Z-score on a deterministic synthetic dataset using pure Python.
+- **Lightweight JSON REST API (`api_server.py`):** Zero-dependency HTTP server (`http.server`) exposing `/api/health`, `/api/summary`, `/api/anomalies` (Global & Rolling Z-score), and `POST /api/readings` backed by SQLite.
 - **CSV Reporting Exports:** Generates timestamped `.csv` anomaly reports inside `reports/`.
 - **Persistent SQLite Storage (`db.py`):** Automatically initializes and synchronizes telemetry readings and detected anomaly events to `data/telemetry.db`.
-- **Exception Handling & Unit Testing (`test_monitor.py`):** Custom domain exceptions (`TelemetryException`) and automated `unittest` coverage verifying host sampling, metric summaries, health checks, Global/Rolling Z-score detection, evaluation metrics, and CSV exports.
+- **Exception Handling & Unit Testing (`test_monitor.py`, `test_api_server.py`):** Custom domain exceptions (`TelemetryException`) and automated `unittest` coverage verifying host sampling, metric summaries, health checks, Global/Rolling Z-score detection, evaluation metrics, CSV exports, and REST API endpoints.
 
 ## Project Structure
 
@@ -20,7 +21,9 @@ A modular, zero-dependency command-line telemetry monitoring and statistical ano
     ├── telemetry_engine.py      # Host sampling, SQLite queries, summary/health, Z-score, eval, & CSV export
     ├── host_metrics.py          # Zero-dependency Ubuntu /proc and thermal zone telemetry collector
     ├── db.py                    # SQLite database connection helper and schema initialization
-    ├── test_monitor.py          # Automated unit test suite using Python's unittest
+    ├── api_server.py            # Zero-dependency JSON REST API server (http.server + sqlite3)
+    ├── test_monitor.py          # Automated CLI & engine unit test suite using Python's unittest
+    ├── test_api_server.py       # Automated REST API endpoint unit test suite
     ├── data/
     │   └── telemetry.db         # Auto-generated SQLite database (git-ignored)
     └── reports/
@@ -32,11 +35,15 @@ A modular, zero-dependency command-line telemetry monitoring and statistical ano
        git clone https://github.com/azkafazapranajaya2007-cell/sensorpulse-monitor.git
        cd sensorpulse-monitor
 
-2. **Run the application** (requires Python 3.8+):
+2. **Run the CLI application** (requires Python 3.8+):
 
        python3 main.py
 
-3. **Run the automated unit tests:**
+3. **Run the REST API server** (default port `8001`):
+
+       python3 api_server.py
+
+4. **Run the automated unit tests:**
 
        python3 -m unittest discover -v
 
