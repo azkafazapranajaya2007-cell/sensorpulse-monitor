@@ -1,77 +1,60 @@
-# SensorPulse-Monitor — System & IoT Telemetry Anomaly Pipeline
+# sensorpulse-monitor
 
-A modular, zero-dependency command-line and REST API telemetry monitoring and statistical anomaly detection pipeline built with Python 3 and SQLite. Designed with a clean separation between live host/sensor data collection, SQLite persistence, metric summaries and health checks, Global vs. Rolling Z-score anomaly detection with `Precision`/`Recall`/`F1-Score` evaluation, CSV reporting, a lightweight JSON REST API, and a bilingual terminal interface (English & Indonesian).
+Lightweight host telemetry collector, statistical anomaly detector, and JSON REST API built on the Python standard library and SQLite for Ubuntu / Linux (WSL2) environments.
 
-## Key Features
-- **Instant Bilingual Switcher (`EN` / `ID`):** Dynamically toggles the entire user interface, prompts, and validation messages between English and Indonesian at runtime.
-- **Live Ubuntu Host Telemetry & Sensor Ingestion:**
-  - **Host Metrics (`host_metrics.py`):** Reads 1-minute CPU load average (`/proc/loadavg`), RAM usage percentage (`/proc/meminfo`), and thermal zone temperatures (`/sys/class/thermal`) with zero external dependencies or hardware cost.
-  - **Simulated & Manual Streams (`telemetry_engine.py`):** Generates deterministic synthetic sensor streams (`temperature`, `humidity`, `power_w`) or ingests manual readings with `node_id`, metric, and finite-value validation.
-- **Metric Summary, Health Status & Z-Score Anomaly Detection:** Computes per-metric `count`, `min`, `mean`, `max`, `latest`, and `delta`, classifies health status (`OK`, `WATCH`, `ALERT`), and detects outliers via Global Z-score or sliding-window Rolling Z-score (`window=6`) with `MEDIUM` and `HIGH` severity levels.
-- **Detector Evaluation (`Precision`, `Recall`, `F1-Score`):** Benchmarks Global Z-score against Rolling Z-score on a deterministic synthetic dataset using pure Python.
-- **Lightweight JSON REST API (`api_server.py`):** Zero-dependency HTTP server (`http.server`) exposing `/api/health`, `/api/summary`, `/api/anomalies` (Global & Rolling Z-score), and `POST /api/readings` backed by SQLite.
-- **CSV Reporting Exports:** Generates timestamped `.csv` anomaly reports inside `reports/`.
-- **Persistent SQLite Storage (`db.py`):** Automatically initializes and synchronizes telemetry readings and detected anomaly events to `data/telemetry.db`.
-- **Exception Handling & Unit Testing (`test_monitor.py`, `test_api_server.py`):** Custom domain exceptions (`TelemetryException`) and automated `unittest` coverage verifying host sampling, metric summaries, health checks, Global/Rolling Z-score detection, evaluation metrics, CSV exports, and REST API endpoints.
+## Overview
 
-## Project Structure
+`sensorpulse-monitor` is designed as a zero-dependency, modular telemetry and anomaly-detection toolkit suitable for local Linux/WSL2 host inspection, automated ingestion, and reproducible evaluation. It combines host metric sampling (`/proc` and thermal sensors), SQLite persistence (`sensor_readings` and `anomaly_events`), Global and Rolling Z-score anomaly detection, detector metric evaluation (`Precision`, `Recall`, `F1-Score`), CSV reporting, and a threaded HTTP JSON API.
 
-    sensorpulse-monitor/
-    ├── main.py                  # Bilingual CLI presentation layer and terminal table formatting
-    ├── telemetry_engine.py      # Host sampling, SQLite queries, summary/health, Z-score, eval, & CSV export
-    ├── host_metrics.py          # Zero-dependency Ubuntu /proc and thermal zone telemetry collector
-    ├── db.py                    # SQLite database connection helper and schema initialization
-    ├── api_server.py            # Zero-dependency JSON REST API server (http.server + sqlite3)
-    ├── test_monitor.py          # Automated CLI & engine unit test suite using Python's unittest
-    ├── test_api_server.py       # Automated REST API endpoint unit test suite
-    ├── data/
-    │   └── telemetry.db         # Auto-generated SQLite database (git-ignored)
-    └── reports/
-        └── *.csv                # Auto-generated CSV anomaly reports (git-ignored)
+## Architecture & Modules
 
-## Quick Start (Ubuntu / Linux)
-1. **Clone the repository:**
+- `db.py` — SQLite connection management (`get_connection`) and schema initialization (`init_db`) for `sensor_readings` and `anomaly_events`.
+- `telemetry_engine.py` — Host telemetry sampling, health classification (`OK`, `WATCH`, `ALERT`), Global Z-score and Rolling Z-score anomaly detectors, detector evaluation metrics (`Precision`, `Recall`, `F1-Score`), summary reporting, and CSV export (`reports/`).
+- `api_server.py` — Lightweight `ThreadingHTTPServer` REST API supporting configurable port binding (`--port`, `SENSORPULSE_PORT`, default `8001`), strict timestamp and payload size validation, `405 Method Not Allowed` responses, and reuse of `db.py` / `telemetry_engine.py` routines.
+- `test_monitor.py` — Unit tests covering host sampling, ingestion, health status classification, Global/Rolling Z-score anomaly detection, evaluation metrics, and CSV export.
+- `test_api_server.py` — Integration and unit tests for HTTP endpoints, error codes (`400`, `405`, `413`), timestamp validation, and port resolution using temporary SQLite databases and ephemeral ports.
 
-       git clone https://github.com/azkafazapranajaya2007-cell/sensorpulse-monitor.git
-       cd sensorpulse-monitor
+## Quick Start (Linux / WSL2)
 
-2. **Run the CLI application** (requires Python 3.8+):
+Navigate to the project directory and run the full test suite with warnings treated as errors:
 
-       python3 main.py
+    cd ~/sensorpulse-monitor
+    python3 -W error -m unittest discover -v
 
-3. **Run the REST API server** (default port `8001`):
+## Running the REST API
 
-       python3 api_server.py
+Start the API server on the default port (`8001`) or specify a custom port via CLI flag or environment variable:
 
-4. **Run the automated unit tests:**
+    python3 api_server.py
+    python3 api_server.py --port 8085
+    SENSORPULSE_PORT=8085 python3 api_server.py
 
-       python3 -m unittest discover -v
+### Available Endpoints
 
-## Sample Terminal Output
+- `GET /api/health` — Service liveness check (`200 OK`).
+- `GET /api/summary` — Aggregated metric statistics and health status (`OK`, `WATCH`, `ALERT`).
+- `GET /api/anomalies` — Query anomalies using `detector=global` or `detector=rolling`, optional `window` (default `6`), and optional `threshold` (default `2.0`).
+- `POST /api/readings` — Ingest a telemetry reading (`node_id`, `metric`, `value`, `unit`, and optional ISO-8601 `timestamp`).
 
-    ====================================================================================
-      SENSORPULSE-MONITOR — SYSTEM & IOT TELEMETRY ANOMALY PIPELINE
-      Language: ENGLISH [EN] | Z-Score Threshold: 2.0
-    ====================================================================================
+### Example API Usage
 
-    >> LATEST TELEMETRY HEALTH STATUS
-    METRIC        |   LATEST |    DELTA | UNIT  | STATUS
-    ----------------------------------------------------------
-    cpu_load      |     1.45 |    +0.35 | load  | OK
-    memory_pct    |    92.50 |    +4.10 | %     | ALERT
-    ----------------------------------------------------------
+    curl -s http://127.0.0.1:8001/api/health
 
-    >> DETECTOR EVALUATION BENCHMARK
-    DETECTOR             |  TP |  FP |  FN |    PREC |     REC |      F1
-    --------------------------------------------------------------------------
-    global_zscore        |   2 |   0 |   0 |  1.0000 |  1.0000 |  1.0000
-    rolling_zscore_w6    |   2 |   0 |   0 |  1.0000 |  1.0000 |  1.0000
-    --------------------------------------------------------------------------
+    curl -s -X POST http://127.0.0.1:8001/api/readings \
+      -H "Content-Type: application/json" \
+      -d '{"node_id":"UBUNTU-HOST-01","metric":"memory_pct","value":92.5,"unit":"%","timestamp":"2026-12-05T05:00:00Z"}'
 
-    >> DETECTED TELEMETRY ANOMALIES
-    NODE ID            | METRIC      |      VAL |     MEAN |  Z-SCORE | SEV
-    ------------------------------------------------------------------------------
-    UBUNTU-HOST-01     | cpu_load    |     4.85 |     1.42 |    +3.61 | HIGH
-    ESP32-RACK-01      | temperature |    36.20 |    26.64 |    +4.70 | HIGH
-    ESP8266-PWR-02     | power_w     |   230.00 |   151.08 |    +4.29 | HIGH
-    ------------------------------------------------------------------------------
+    curl -s "http://127.0.0.1:8001/api/anomalies?detector=rolling&window=6&threshold=2.0"
+
+## Engineering & Portfolio Highlights
+
+- **Zero External Dependencies:** Relies on Python standard library modules (`http.server`, `sqlite3`, `unittest`, `argparse`, `json`, `datetime`), keeping deployment lightweight and deterministic.
+- **Dual Statistical Anomaly Detection:** Compares full-series baseline behavior (`global`) against localized sliding windows (`rolling`) to surface sudden shifts without masking gradual drift.
+- **Quantitative Detector Evaluation:** Computes `Precision`, `Recall`, and `F1-Score` alongside CSV export for repeatable benchmarking.
+- **Defensive HTTP Handling:** Enforces body size limits (`413`), ISO-8601 timestamp parsing (`400`), and `405 Method Not Allowed` responses with `Allow: GET, POST` headers.
+
+## Future Enhancements
+
+- Add structured request size/rate guards and expanded edge-case coverage for malformed query parameters.
+- Add reproducible benchmark scripts comparing Global vs. Rolling Z-score behavior across synthetic spike and drift workloads.
+- Connect automated ingestion pipelines (`cron` or periodic host samplers) directly to `POST /api/readings`.
